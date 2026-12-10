@@ -116,7 +116,7 @@ export default function NussaCRM(){
   <div className="ncrm-period-toolbar"><div className="ncrm-period-presets">{[["7","7 Hari"],["30","30 Hari"],["month","Bulan Berjalan"],["custom","Rentang Tanggal"]].map(([v,label])=><button type="button" key={v} className={period===v?"active":""} onClick={()=>setPeriod(v)}>{label}</button>)}</div>{period==="custom"&&<div className="ncrm-custom-range"><label>Dari <input type="date" value={customFrom} onChange={e=>setCustomFrom(e.target.value)}/></label><label>Sampai <input type="date" min={customFrom} value={customTo} onChange={e=>setCustomTo(e.target.value)}/></label></div>}<small>{dateRange.from} s.d. {dateRange.to}</small></div>
   {view==="dashboard"&&<div className="ncrm-stats">
    <article><span>Total Pengajuan</span><b>{counts.total}</b></article><article><span>Pengajuan Baru</span><b>{counts.fresh}</b></article><article><span>Dalam Proses</span><b>{counts.process}</b></article><article><span>Menunggu Konfirmasi</span><b>{counts.waiting}</b></article><article><span>Berhasil Sewa</span><b>{counts.rented}</b></article><article><span>Total Pelanggan</span><b>{customers.length}</b></article>
-  </div>
+  </div>}
 
   {view==="dashboard"&&<div className="panel"><h3>Dashboard CRM NUSSA</h3><p className="muted">Ringkasan pengajuan pada periode yang dipilih. Gunakan navigasi bawah untuk membuka data pelanggan, transaksi, dan laporan.</p><div className="ncrm-dashboard-actions"><button className="btn primary" onClick={()=>setView("pengajuan")}>Catat Pengajuan</button><button className="btn" onClick={()=>setView("keuangan")}>Buka Keuangan</button></div></div>}
   {view==="dashboard"&&<NussaFinance page="dashboard" from={dateRange.from} to={dateRange.to}/>}

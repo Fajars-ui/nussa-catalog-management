@@ -21,9 +21,9 @@ export async function POST(request:NextRequest){
   const normalized: {collection_id:string;size:string}[]=items.map((item:any)=>({collection_id:cleanText(item?.collection_id,50),size:cleanText(item?.size,20)}));
   if(normalized.some(item=>!item.collection_id))return NextResponse.json({error:"Detail koleksi tidak lengkap. Silakan muat ulang katalog dan coba lagi."},{status:400});
   const supabaseUrl=process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey=process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if(!supabaseUrl||!serviceKey){console.error("NUSSA public inquiry endpoint is missing server Supabase configuration.");return NextResponse.json({error:"Layanan pengajuan sedang disiapkan. Silakan hubungi Admin NUSSA melalui WhatsApp."},{status:503});}
-  const supabase=createClient(supabaseUrl,serviceKey,{auth:{autoRefreshToken:false,persistSession:false}});
+  const secretKey=process.env.SUPABASE_SECRET_KEY;
+  if(!supabaseUrl||!secretKey){console.error("NUSSA public inquiry endpoint is missing server Supabase configuration.");return NextResponse.json({error:"Layanan pengajuan sedang disiapkan. Silakan hubungi Admin NUSSA melalui WhatsApp."},{status:503});}
+  const supabase=createClient(supabaseUrl,secretKey,{auth:{autoRefreshToken:false,persistSession:false}});
   const collectionIds=Array.from(new Set(normalized.map(item=>item.collection_id)));
   const {data:collections,error:collectionError}=await supabase.from("collections").select("id,name,sku,category,size,color,package_type,included,is_published,status,stock").in("id",collectionIds);
   if(collectionError||!collections||collections.length!==collectionIds.length)return NextResponse.json({error:"Salah satu koleksi tidak ditemukan. Silakan muat ulang katalog."},{status:400});

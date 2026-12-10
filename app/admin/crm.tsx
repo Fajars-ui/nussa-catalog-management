@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useMemo,useState} from "react";
 import {supabase} from "@/lib/supabase";
+import NussaFinance from "./finance";
 
 type Customer={id:string;full_name:string;whatsapp_number:string;promo_consent:boolean;promo_consent_at:string|null;created_at:string;updated_at:string};
 type Inquiry={id:string;customer_id:string;inquiry_date:string;collection_id:string|null;product_name:string|null;category:string|null;size:string|null;color:string|null;package_type:string|null;event_date:string|null;promo_consent:boolean|null;promo_consent_at:string|null;status:string;notes:string|null;created_at:string;updated_at:string};
@@ -9,6 +10,7 @@ const STATUSES=["Pengajuan Baru","Dalam Proses","Menunggu Konfirmasi","Berhasil 
 const EMPTY={full_name:"",whatsapp_number:"",promo_consent:false,collection_id:"",product_name:"",category:"",size:"",color:"",package_type:"",event_date:"",status:"Pengajuan Baru",notes:""};
 const digits=(v:string)=>v.replace(/\D/g,"");
 const dateLabel=(v?:string|null)=>v?new Date(v).toLocaleDateString("id-ID",{day:"2-digit",month:"short",year:"numeric"}):"—";
+const localDate=(d:Date)=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Pontianak",year:"numeric",month:"2-digit",day:"2-digit"}).format(d);
 
 export default function NussaCRM(){
  const [customers,setCustomers]=useState<Customer[]>([]);
@@ -17,7 +19,10 @@ export default function NussaCRM(){
  const [form,setForm]=useState(EMPTY);
  const [query,setQuery]=useState("");
  const [statusFilter,setStatusFilter]=useState("Semua Status");
- const [view,setView]=useState<"pengajuan"|"pelanggan">("pengajuan");
+ const [view,setView]=useState<"dashboard"|"pengajuan"|"pelanggan"|"keuangan"|"laporan">("dashboard");
+ const [period,setPeriod]=useState("month");
+ const [customFrom,setCustomFrom]=useState(localDate(new Date(new Date().getFullYear(),new Date().getMonth(),1)));
+ const [customTo,setCustomTo]=useState(localDate(new Date()));
  const [selectedCustomer,setSelectedCustomer]=useState<string|null>(null);
  const [loading,setLoading]=useState(true);
  const [saving,setSaving]=useState(false);
@@ -39,22 +44,24 @@ export default function NussaCRM(){
  }
  useEffect(()=>{void loadData()},[]);
  const customerById=useMemo(()=>{const map=new Map<string,Customer>();customers.forEach(customer=>map.set(customer.id,customer));return map},[customers]);
+ const dateRange=useMemo(()=>{const now=new Date();const end=localDate(now);if(period==="custom")return {from:customFrom,to:customTo};if(period==="7"){const d=new Date(now);d.setDate(d.getDate()-6);return {from:localDate(d),to:end}}if(period==="30"){const d=new Date(now);d.setDate(d.getDate()-29);return {from:localDate(d),to:end}}return {from:localDate(new Date(now.getFullYear(),now.getMonth(),1)),to:end}},[period,customFrom,customTo]);
+ const periodInquiries=useMemo(()=>inquiries.filter(x=>x.inquiry_date.slice(0,10)>=dateRange.from&&x.inquiry_date.slice(0,10)<=dateRange.to),[inquiries,dateRange]);
  const visibleInquiries=useMemo(()=>{
   const term=query.trim().toLowerCase();
-  return inquiries.filter(item=>{
+  return periodInquiries.filter(item=>{
    const customer=customerById.get(item.customer_id);
    const haystack=[customer?.full_name,customer?.whatsapp_number,item.product_name,item.category,item.size,item.color,item.notes].join(" ").toLowerCase();
    return (statusFilter==="Semua Status"||item.status===statusFilter)&&(!selectedCustomer||item.customer_id===selectedCustomer)&&(!term||haystack.includes(term));
   });
- },[inquiries,customerById,query,statusFilter,selectedCustomer]);
+ },[periodInquiries,customerById,query,statusFilter,selectedCustomer]);
  const visibleCustomers=useMemo(()=>customers.filter(x=>!query.trim()||(x.full_name+" "+x.whatsapp_number).toLowerCase().includes(query.trim().toLowerCase())),[customers,query]);
  const counts=useMemo(()=>({
-  total:inquiries.length,
-  fresh:inquiries.filter(x=>x.status==="Pengajuan Baru").length,
-  process:inquiries.filter(x=>x.status==="Dalam Proses").length,
-  waiting:inquiries.filter(x=>x.status==="Menunggu Konfirmasi").length,
-  rented:inquiries.filter(x=>x.status==="Berhasil Sewa").length
- }),[inquiries]);
+  total:periodInquiries.length,
+  fresh:periodInquiries.filter(x=>x.status==="Pengajuan Baru").length,
+  process:periodInquiries.filter(x=>x.status==="Dalam Proses").length,
+  waiting:periodInquiries.filter(x=>x.status==="Menunggu Konfirmasi").length,
+  rented:periodInquiries.filter(x=>x.status==="Berhasil Sewa").length
+ }),[periodInquiries]);
 
  function updatePhone(value:string){
   const phone=digits(value);
@@ -106,10 +113,14 @@ export default function NussaCRM(){
 
  return <div className="nussa-crm">
   <div className="ncrm-intro"><div><span className="eyebrow">DATABASE PELANGGAN</span><h2>CRM NUSSA</h2><p>Catat seluruh konsultasi dan pengajuan sewa, termasuk yang belum menjadi transaksi.</p></div><button className="btn" type="button" onClick={loadData} disabled={loading}>↻ Muat ulang</button></div>
-  <div className="ncrm-stats">
+  <div className="ncrm-period-toolbar"><div className="ncrm-period-presets">{[["7","7 Hari"],["30","30 Hari"],["month","Bulan Berjalan"],["custom","Rentang Tanggal"]].map(([v,label])=><button type="button" key={v} className={period===v?"active":""} onClick={()=>setPeriod(v)}>{label}</button>)}</div>{period==="custom"&&<div className="ncrm-custom-range"><label>Dari <input type="date" value={customFrom} onChange={e=>setCustomFrom(e.target.value)}/></label><label>Sampai <input type="date" min={customFrom} value={customTo} onChange={e=>setCustomTo(e.target.value)}/></label></div>}<small>{dateRange.from} s.d. {dateRange.to}</small></div>
+  {view==="dashboard"&&<div className="ncrm-stats">
    <article><span>Total Pengajuan</span><b>{counts.total}</b></article><article><span>Pengajuan Baru</span><b>{counts.fresh}</b></article><article><span>Dalam Proses</span><b>{counts.process}</b></article><article><span>Menunggu Konfirmasi</span><b>{counts.waiting}</b></article><article><span>Berhasil Sewa</span><b>{counts.rented}</b></article><article><span>Total Pelanggan</span><b>{customers.length}</b></article>
   </div>
-  <div className="panel ncrm-form-panel">
+
+  {view==="dashboard"&&<div className="panel"><h3>Dashboard CRM NUSSA</h3><p className="muted">Ringkasan pengajuan pada periode yang dipilih. Gunakan navigasi bawah untuk membuka data pelanggan, transaksi, dan laporan.</p><div className="ncrm-dashboard-actions"><button className="btn primary" onClick={()=>setView("pengajuan")}>Catat Pengajuan</button><button className="btn" onClick={()=>setView("keuangan")}>Buka Keuangan</button></div></div>}
+  {view==="dashboard"&&<NussaFinance page="dashboard" from={dateRange.from} to={dateRange.to}/>}
+  {view==="pengajuan"&&<><div className="panel ncrm-form-panel">
    <h3>Catat Pengajuan Pelanggan</h3><p className="muted">Nomor WhatsApp diambil dari percakapan Admin. Pelanggan tidak perlu diminta mengirim ulang nomornya.</p>
    <form onSubmit={createInquiry}><div className="admin-form-grid">
     <label className="admin-field"><span>Nomor WhatsApp pelanggan</span><input inputMode="numeric" value={form.whatsapp_number} onChange={e=>updatePhone(e.target.value)} placeholder="628xxxxxxxxxx" required/></label>
@@ -143,7 +154,11 @@ export default function NussaCRM(){
     </tbody></table></div>
    )}
   </div>
+  </>}
+  {view==="pelanggan"&&<div className="panel ncrm-list-panel"><div className="ncrm-toolbar"><h3>Database Pelanggan ({customers.length})</h3></div><div className="ncrm-filters"><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Cari nama atau WhatsApp..."/></div><div className="ncrm-table-wrap"><table className="ncrm-table"><thead><tr><th>Nama</th><th>WhatsApp</th><th>Jumlah Pengajuan</th><th>Persetujuan Promo</th><th>Terdaftar</th><th>Riwayat</th></tr></thead><tbody>{visibleCustomers.map(c=><tr key={c.id}><td>{c.full_name}</td><td>{c.whatsapp_number}</td><td>{inquiryCount(c.id)}</td><td>{c.promo_consent?"Menyetujui":"Belum menyetujui"}</td><td>{dateLabel(c.created_at)}</td><td><button className="ncrm-link" onClick={()=>{setSelectedCustomer(c.id);setView("pengajuan")}}>Lihat pengajuan</button></td></tr>)}</tbody></table></div></div>}
+  {(view==="keuangan"||view==="laporan")&&<NussaFinance page={view} from={dateRange.from} to={dateRange.to}/>}
   {message&&<p className="admin-message">{message}</p>}
+  <nav className="ncrm-bottom-nav" aria-label="Navigasi CRM">{[["dashboard","Dashboard"],["pengajuan","Pengajuan"],["pelanggan","Pelanggan"],["keuangan","Keuangan"],["laporan","Laporan"]].map(([id,label])=><button type="button" key={id} className={view===id?"active":""} onClick={()=>{setView(id as any);setMessage("");if(id!=="pengajuan")setSelectedCustomer(null)}}><span>{id==="dashboard"?"⌂":id==="pengajuan"?"＋":id==="pelanggan"?"♙":id==="keuangan"?"↔":"▤"}</span>{label}</button>)}</nav>
   <p className="ncrm-footnote">Riwayat pengajuan tidak menyediakan tombol hapus. Izin promosi disimpan terpisah dari status transaksi.</p>
  </div>;
 }

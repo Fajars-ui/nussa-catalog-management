@@ -29,7 +29,6 @@ export async function POST(request:NextRequest){
   if(collectionError){
    console.error("NUSSA public inquiry collection query failed:",{
     errorCode:collectionError.code||null,
-    httpStatus:collectionError.status||null,
     requestedCount:collectionIds.length
    });
    return NextResponse.json({error:"Salah satu koleksi tidak ditemukan. Silakan muat ulang katalog."},{status:400});

@@ -18,7 +18,7 @@ export async function POST(request:NextRequest){
   if(!/^\d{8,15}$/.test(whatsappNumber))return NextResponse.json({error:"Nomor WhatsApp harus berisi 8–15 digit angka."},{status:400});
   if(eventDate&&!/^\d{4}-\d{2}-\d{2}$/.test(eventDate))return NextResponse.json({error:"Format tanggal acara tidak valid."},{status:400});
   if(!items.length||items.length>10)return NextResponse.json({error:"Pilih minimal 1 dan maksimal 10 koleksi."},{status:400});
-  const normalized=items.map((item:any)=>({collection_id:cleanText(item?.collection_id,50),size:cleanText(item?.size,20)}));
+  const normalized: {collection_id:string;size:string}[]=items.map((item:any)=>({collection_id:cleanText(item?.collection_id,50),size:cleanText(item?.size,20)}));
   if(normalized.some(item=>!item.collection_id))return NextResponse.json({error:"Detail koleksi tidak lengkap. Silakan muat ulang katalog dan coba lagi."},{status:400});
   const supabaseUrl=process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey=process.env.SUPABASE_SERVICE_ROLE_KEY;

@@ -3,7 +3,7 @@ import {useEffect,useMemo,useState} from "react";
 import {supabase} from "@/lib/supabase";
 
 type Customer={id:string;full_name:string;whatsapp_number:string;promo_consent:boolean;promo_consent_at:string|null;created_at:string;updated_at:string};
-type Inquiry={id:string;customer_id:string;inquiry_date:string;collection_id:string|null;product_name:string|null;category:string|null;size:string|null;color:string|null;package_type:string|null;event_date:string|null;status:string;notes:string|null;created_at:string;updated_at:string};
+type Inquiry={id:string;customer_id:string;inquiry_date:string;collection_id:string|null;product_name:string|null;category:string|null;size:string|null;color:string|null;package_type:string|null;event_date:string|null;promo_consent:boolean|null;promo_consent_at:string|null;status:string;notes:string|null;created_at:string;updated_at:string};
 type Collection={id:string;name:string;sku:string;category:string;size:string|null;color:string|null;package_type:string|null};
 const STATUSES=["Pengajuan Baru","Dalam Proses","Menunggu Konfirmasi","Berhasil Sewa","Batal"];
 const EMPTY={full_name:"",whatsapp_number:"",promo_consent:false,collection_id:"",product_name:"",category:"",size:"",color:"",package_type:"",event_date:"",status:"Pengajuan Baru",notes:""};
@@ -80,7 +80,9 @@ export default function NussaCRM(){
    const {error:inquiryError}=await supabase.from("nussa_inquiries").insert({
     customer_id:customer.id,collection_id:form.collection_id||null,product_name:form.product_name.trim()||null,
     category:form.category||null,size:form.size.trim()||null,color:form.color.trim()||null,
-    package_type:form.package_type||null,event_date:form.event_date||null,status:form.status,notes:form.notes.trim()||null
+    package_type:form.package_type||null,event_date:form.event_date||null,
+    promo_consent:form.promo_consent,promo_consent_at:form.promo_consent?new Date().toISOString():null,
+    status:form.status,notes:form.notes.trim()||null
    });
    if(inquiryError)throw inquiryError;
    setForm(EMPTY);setSelectedCustomer(null);setMessage("Pengajuan tersimpan. Riwayat sebelumnya tetap dipertahankan.");
@@ -94,8 +96,8 @@ export default function NussaCRM(){
   else{setInquiries(old=>old.map(x=>x.id===id?{...x,status}:x));setMessage("Status pengajuan diperbarui.")}
  }
  function exportCSV(){
-  const rows=[["Tanggal","Nama","WhatsApp","Produk/Kategori","Ukuran","Warna","Tanggal Acara","Status","Catatan","Izin Promo"],
-   ...visibleInquiries.map(x=>{const c=customerById.get(x.customer_id);return [dateLabel(x.inquiry_date),c?.full_name||"",c?.whatsapp_number||"",x.product_name||x.category||"",x.size||"",x.color||"",x.event_date||"",x.status,x.notes||"",c?.promo_consent?"Ya":"Tidak"]})];
+  const rows=[["Tanggal Pengajuan","Nama","WhatsApp","Produk/Kategori","Ukuran","Warna","Tanggal Acara","Persetujuan Promo Pengajuan","Status","Catatan"],
+   ...visibleInquiries.map(x=>{const c=customerById.get(x.customer_id);return [dateLabel(x.inquiry_date),c?.full_name||"",c?.whatsapp_number||"",x.product_name||x.category||"",x.size||"",x.color||"",x.event_date||"",x.promo_consent===true?"Menyetujui":x.promo_consent===false?"Tidak menyetujui":"Belum tercatat",x.status,x.notes||""]})];
   const csv=rows.map(row=>row.map(cell=>'"'+String(cell??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
   const url=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8;"}));
   const a=document.createElement("a");a.href=url;a.download="database-pelanggan-nussa.csv";a.click();URL.revokeObjectURL(url);
@@ -130,12 +132,12 @@ export default function NussaCRM(){
    <div className="ncrm-toolbar"><div className="ncrm-view-switch"><button type="button" className={view==="pengajuan"?"active":""} onClick={()=>setView("pengajuan")}>Pengajuan ({inquiries.length})</button><button type="button" className={view==="pelanggan"?"active":""} onClick={()=>{setView("pelanggan");setSelectedCustomer(null)}}>Pelanggan ({customers.length})</button></div><button type="button" className="btn" onClick={exportCSV}>Ekspor CSV</button></div>
    <div className="ncrm-filters"><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Cari nama, WhatsApp, koleksi, kategori..."/>{view==="pengajuan"&&<select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option>Semua Status</option>{STATUSES.map(x=><option key={x}>{x}</option>)}</select>}{selectedCustomer&&<button type="button" className="btn" onClick={()=>setSelectedCustomer(null)}>Hapus filter pelanggan</button>}</div>
    {loading?<p className="muted">Memuat database pelanggan...</p>:view==="pengajuan"?(
-    <div className="ncrm-table-wrap"><table className="ncrm-table"><thead><tr><th>Tanggal</th><th>Pelanggan</th><th>Kebutuhan</th><th>Ukuran/Warna</th><th>Status</th><th>Catatan</th></tr></thead><tbody>
-     {visibleInquiries.map(x=>{const c=customerById.get(x.customer_id);return <tr key={x.id}><td>{dateLabel(x.inquiry_date)}</td><td><b>{c?.full_name||"Nama belum diisi"}</b><small>{c?.whatsapp_number||"—"}</small><button className="ncrm-link" type="button" onClick={()=>{setView("pengajuan");setSelectedCustomer(x.customer_id)}}>Lihat riwayat pelanggan</button></td><td>{x.product_name||"Konsultasi umum"}<small>{(x.category||"Kategori belum ditentukan")+(x.event_date?" · Acara "+dateLabel(x.event_date):"")}</small></td><td>{x.size||"—"}<small>{x.color||"—"}</small></td><td><select className="ncrm-status" value={x.status} onChange={e=>updateStatus(x.id,e.target.value)}>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></td><td>{x.notes||"—"}</td></tr>})}
-     {visibleInquiries.length===0&&<tr><td colSpan={6} className="ncrm-empty">Belum ada pengajuan yang sesuai.</td></tr>}
+    <div className="ncrm-table-wrap"><table className="ncrm-table"><thead><tr><th>Tanggal</th><th>Pelanggan</th><th>Kebutuhan</th><th>Tanggal Acara</th><th>Ukuran/Warna</th><th>Persetujuan Promo</th><th>Status</th><th>Catatan</th></tr></thead><tbody>
+     {visibleInquiries.map(x=>{const c=customerById.get(x.customer_id);return <tr key={x.id}><td>{dateLabel(x.inquiry_date)}</td><td><b>{c?.full_name||"Nama belum diisi"}</b><small>{c?.whatsapp_number||"—"}</small><button className="ncrm-link" type="button" onClick={()=>{setView("pengajuan");setSelectedCustomer(x.customer_id)}}>Lihat riwayat pelanggan</button></td><td>{x.product_name||"Konsultasi umum"}<small>{x.category||"Kategori belum ditentukan"}</small></td><td>{dateLabel(x.event_date)}</td><td>{x.size||"—"}<small>{x.color||"—"}</small></td><td><span className={x.promo_consent===true?"ncrm-consent-yes":x.promo_consent===false?"ncrm-consent-no":"ncrm-consent-unknown"}>{x.promo_consent===true?"Menyetujui":x.promo_consent===false?"Tidak menyetujui":"Belum tercatat"}</span></td><td><select className="ncrm-status" value={x.status} onChange={e=>updateStatus(x.id,e.target.value)}>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></td><td>{x.notes||"—"}</td></tr>})}
+     {visibleInquiries.length===0&&<tr><td colSpan={8} className="ncrm-empty">Belum ada pengajuan yang sesuai.</td></tr>}
     </tbody></table></div>
    ):(
-    <div className="ncrm-table-wrap"><table className="ncrm-table"><thead><tr><th>Nama pelanggan</th><th>WhatsApp</th><th>Jumlah pengajuan</th><th>Persetujuan promo</th><th>Terdaftar</th><th>Riwayat</th></tr></thead><tbody>
+    <div className="ncrm-table-wrap"><table className="ncrm-table"><thead><tr><th>Nama pelanggan</th><th>WhatsApp</th><th>Jumlah pengajuan</th><th>Persetujuan promo (profil)</th><th>Terdaftar</th><th>Riwayat</th></tr></thead><tbody>
      {visibleCustomers.map(c=><tr key={c.id}><td><b>{c.full_name}</b></td><td>{c.whatsapp_number}</td><td>{inquiryCount(c.id)}</td><td><span className={c.promo_consent?"ncrm-consent-yes":"ncrm-consent-no"}>{c.promo_consent?"Menyetujui":"Belum menyetujui"}</span></td><td>{dateLabel(c.created_at)}</td><td><button className="ncrm-link" type="button" onClick={()=>{setView("pengajuan");setSelectedCustomer(c.id)}}>Lihat pengajuan</button></td></tr>)}
      {visibleCustomers.length===0&&<tr><td colSpan={6} className="ncrm-empty">Pelanggan belum ditemukan.</td></tr>}
     </tbody></table></div>

@@ -140,7 +140,7 @@ export default function NussaCRM(){
    </form>
   </div>
   <div className="panel ncrm-list-panel">
-   <div className="ncrm-toolbar"><div className="ncrm-view-switch"><button type="button" className={view==="pengajuan"?"active":""} onClick={()=>setView("pengajuan")}>Pengajuan ({inquiries.length})</button><button type="button" className={view==="pelanggan"?"active":""} onClick={()=>{setView("pelanggan");setSelectedCustomer(null)}}>Pelanggan ({customers.length})</button></div><button type="button" className="btn" onClick={exportCSV}>Ekspor CSV</button></div>
+   <div className="ncrm-toolbar"><div className="ncrm-view-switch"><button type="button" className={view==="pengajuan"?"active":""} onClick={()=>setView("pengajuan")}>Pengajuan ({inquiries.length})</button></div><button type="button" className="btn" onClick={exportCSV}>Ekspor CSV</button></div>
    <div className="ncrm-filters"><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Cari nama, WhatsApp, koleksi, kategori..."/>{view==="pengajuan"&&<select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option>Semua Status</option>{STATUSES.map(x=><option key={x}>{x}</option>)}</select>}{selectedCustomer&&<button type="button" className="btn" onClick={()=>setSelectedCustomer(null)}>Hapus filter pelanggan</button>}</div>
    {loading?<p className="muted">Memuat database pelanggan...</p>:view==="pengajuan"?(
     <div className="ncrm-table-wrap"><table className="ncrm-table"><thead><tr><th>Tanggal</th><th>Pelanggan</th><th>Kebutuhan</th><th>Tanggal Acara</th><th>Ukuran/Warna</th><th>Persetujuan Promo</th><th>Status</th><th>Catatan</th></tr></thead><tbody>

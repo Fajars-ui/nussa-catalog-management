@@ -26,7 +26,26 @@ export async function POST(request:NextRequest){
   const supabase=createClient(supabaseUrl,secretKey,{auth:{autoRefreshToken:false,persistSession:false}});
   const collectionIds=Array.from(new Set(normalized.map(item=>item.collection_id)));
   const {data:collections,error:collectionError}=await supabase.from("collections").select("id,name,sku,category,size,color,package_type,included,is_published,status,stock").in("id",collectionIds);
-  if(collectionError||!collections||collections.length!==collectionIds.length)return NextResponse.json({error:"Salah satu koleksi tidak ditemukan. Silakan muat ulang katalog."},{status:400});
+  if(collectionError){
+   console.error("NUSSA public inquiry collection query failed:",{
+    errorCode:collectionError.code||null,
+    httpStatus:collectionError.status||null,
+    requestedCount:collectionIds.length
+   });
+   return NextResponse.json({error:"Salah satu koleksi tidak ditemukan. Silakan muat ulang katalog."},{status:400});
+  }
+  if(!collections||collections.length!==collectionIds.length){
+   console.error("NUSSA public inquiry collection count mismatch:",{
+    requestedCount:collectionIds.length,
+    foundCount:collections?.length??0,
+    returnedDataIsNull:collections===null
+   });
+   return NextResponse.json({error:"Salah satu koleksi tidak ditemukan. Silakan muat ulang katalog."},{status:400});
+  }
+  console.info("NUSSA public inquiry collection lookup succeeded:",{
+   requestedCount:collectionIds.length,
+   foundCount:collections.length
+  });
   const collectionById=new Map(collections.map((item:any)=>[item.id,item]));
   for(const item of normalized){
    const collection:any=collectionById.get(item.collection_id);

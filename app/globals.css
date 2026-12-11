@@ -279,3 +279,6 @@ html{scroll-behavior:smooth;scroll-padding-top:90px}
 .inquiry-consent{display:flex;align-items:flex-start;gap:9px;font-size:12px;line-height:1.6;font-weight:400}.inquiry-consent input{margin-top:3px;flex:none}
 .inquiry-privacy{font-size:11px;margin:0}.inquiry-error{color:#a33;background:#fff2f0;padding:10px;font-size:12px;margin:0}.inquiry-submit{width:100%;border:0}
 @media(max-width:600px){.inquiry-dialog{padding:24px 18px}.inquiry-dialog h2{font-size:25px}}
+
+/* NUSSA CRM return and WhatsApp additions */
+.ncrm-view-switch{flex-wrap:wrap}.ncrm-view-switch button{white-space:nowrap}.ncrm-table input[type=date]{max-width:150px;padding:7px;border:1px solid #ddd5c9;border-radius:6px}.ncrm-table input[type=checkbox]{accent-color:#8f1d25;width:17px;height:17px}.ncrm-table .btn{white-space:nowrap}.ncrm-table-wrap{overscroll-behavior-x:contain}.ncrm-stats article b{overflow-wrap:anywhere}@media(max-width:600px){.ncrm-view-switch{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-radius:10px}.ncrm-view-switch button{border-radius:7px}.ncrm-table{min-width:820px}.ncrm-table input[type=date]{min-width:135px}.ncrm-form-actions{display:grid;grid-template-columns:1fr}}

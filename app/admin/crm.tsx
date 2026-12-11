@@ -2,148 +2,105 @@
 import {useEffect,useMemo,useState} from "react";
 import {supabase} from "@/lib/supabase";
 
-type Customer={id:string;full_name:string;whatsapp_number:string;promo_consent:boolean;promo_consent_at:string|null;created_at:string;updated_at:string};
-type Inquiry={id:string;customer_id:string;inquiry_date:string;collection_id:string|null;product_name:string|null;category:string|null;size:string|null;color:string|null;package_type:string|null;event_date:string|null;promo_consent:boolean|null;promo_consent_at:string|null;status:string;notes:string|null;created_at:string;updated_at:string};
+type Customer={id:string;full_name:string;whatsapp_number:string;promo_consent:boolean;promo_consent_at:string|null;promo_consent_revoked_at:string|null;created_at:string;updated_at:string};
+type Inquiry={id:string;customer_id:string;inquiry_date:string;collection_id:string|null;product_name:string|null;category:string|null;size:string|null;color:string|null;package_type:string|null;event_date:string|null;return_deadline:string|null;return_deadline_is_manual:boolean;status:string;notes:string|null;promo_consent:boolean|null;promo_consent_at:string|null};
 type Collection={id:string;name:string;sku:string;category:string;size:string|null;color:string|null;package_type:string|null};
-const STATUSES=["Pengajuan Baru","Dalam Proses","Menunggu Konfirmasi","Berhasil Sewa","Batal"];
+type Template={id:string;template_key:string;label:string;category:"operational"|"marketing";message:string;is_active:boolean};
+type Activity={id:string;customer_id:string;inquiry_id:string|null;template_key:string;content:string;action_state:"prepared"|"opened"|"sent";prepared_at:string;opened_at:string|null;sent_at:string|null};
+const STATUSES=["Pengajuan Baru","Dalam Proses","Menunggu Konfirmasi","Berhasil Sewa","Belum Kembali","Sudah Dikembalikan","Batal"];
 const EMPTY={full_name:"",whatsapp_number:"",promo_consent:false,collection_id:"",product_name:"",category:"",size:"",color:"",package_type:"",event_date:"",status:"Pengajuan Baru",notes:""};
 const digits=(v:string)=>v.replace(/\D/g,"");
-const dateLabel=(v?:string|null)=>v?new Date(v).toLocaleDateString("id-ID",{day:"2-digit",month:"short",year:"numeric"}):"—";
-
+const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Pontianak"}).format(new Date());
+const dateLabel=(v?:string|null)=>v?new Date(v+"T00:00:00").toLocaleDateString("id-ID",{day:"2-digit",month:"short",year:"numeric",timeZone:"Asia/Jakarta"}):"—";
+const dateDiff=(a:string,b:string)=>Math.round((new Date(b+"T00:00:00Z").getTime()-new Date(a+"T00:00:00Z").getTime())/86400000);
+const defaults:Template[]=[
+ {id:"",template_key:"inquiry_new",label:"Pengajuan Baru",category:"operational",message:"Halo {nama}, terima kasih sudah menghubungi NUSSA. Pengajuan {produk} untuk tanggal acara {tanggal_acara} sudah kami terima. Admin kami akan membantu proses selanjutnya.",is_active:true},
+ {id:"",template_key:"rental_confirmed",label:"Berhasil Sewa",category:"operational",message:"Halo {nama}, terima kasih telah menyewa kostum di NUSSA. Pesanan {produk} untuk tanggal acara {tanggal_acara} telah kami konfirmasi.",is_active:true},
+ {id:"",template_key:"return_h1",label:"Pengembalian H-1",category:"operational",message:"Halo {nama}, kami mengingatkan bahwa kostum {produk} dijadwalkan kembali besok, {deadline}. Terima kasih.",is_active:true},
+ {id:"",template_key:"return_today",label:"Pengembalian Hari H",category:"operational",message:"Halo {nama}, kami mengingatkan bahwa hari ini, {deadline}, adalah jadwal pengembalian kostum {produk}. Terima kasih.",is_active:true},
+ {id:"",template_key:"return_overdue",label:"Pengembalian Terlambat",category:"operational",message:"Halo {nama}, kostum {produk} dengan jadwal pengembalian {deadline} belum tercatat kembali. Mohon kabari Admin NUSSA mengenai rencana pengembaliannya. Terima kasih.",is_active:true},
+ {id:"",template_key:"returned",label:"Sudah Dikembalikan",category:"operational",message:"Halo {nama}, terima kasih. Pengembalian kostum {produk} sudah kami catat.",is_active:true},
+ {id:"",template_key:"marketing",label:"Informasi Promo NUSSA",category:"marketing",message:"Halo {nama}! Ada informasi dan promo terbaru dari NUSSA. {pesan_promo} Jika tidak ingin menerima informasi promo lagi, silakan sampaikan kepada Admin kami.",is_active:true}
+];
+const render=(template:string,vars:Record<string,string>)=>template.replace(/\{([a-z_]+)\}/g,(_,key)=>vars[key]??"");
 export default function NussaCRM(){
- const [customers,setCustomers]=useState<Customer[]>([]);
- const [inquiries,setInquiries]=useState<Inquiry[]>([]);
- const [collections,setCollections]=useState<Collection[]>([]);
- const [form,setForm]=useState(EMPTY);
- const [query,setQuery]=useState("");
- const [statusFilter,setStatusFilter]=useState("Semua Status");
- const [view,setView]=useState<"pengajuan"|"pelanggan">("pengajuan");
- const [selectedCustomer,setSelectedCustomer]=useState<string|null>(null);
- const [loading,setLoading]=useState(true);
- const [saving,setSaving]=useState(false);
- const [message,setMessage]=useState("");
-
+ const [customers,setCustomers]=useState<Customer[]>([]),[inquiries,setInquiries]=useState<Inquiry[]>([]),[collections,setCollections]=useState<Collection[]>([]);
+ const [templates,setTemplates]=useState<Template[]>(defaults),[activities,setActivities]=useState<Activity[]>([]);
+ const [form,setForm]=useState(EMPTY),[query,setQuery]=useState(""),[statusFilter,setStatusFilter]=useState("Semua Status");
+ const [view,setView]=useState<"pengajuan"|"pengembalian"|"pelanggan"|"whatsapp">("pengajuan"),[selectedCustomer,setSelectedCustomer]=useState<string|null>(null);
+ const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[message,setMessage]=useState("");
+ const [editingDeadline,setEditingDeadline]=useState<Record<string,string>>({}),[selectedBulk,setSelectedBulk]=useState<string[]>([]),[promoText,setPromoText]=useState("");
+ const [queue,setQueue]=useState<{customer:Customer;content:string}[]>([]),[queueIndex,setQueueIndex]=useState(0);
+ const [marketingText,setMarketingText]=useState("Kami punya kabar dan promo menarik untuk Anda.");
  async function loadData(){
-  setLoading(true);
-  const [c,i,k]=await Promise.all([
+  setLoading(true);setMessage("");
+  const [c,i,k,t,a]=await Promise.all([
    supabase.from("nussa_customers").select("*").order("updated_at",{ascending:false}),
    supabase.from("nussa_inquiries").select("*").order("inquiry_date",{ascending:false}),
-   supabase.from("collections").select("id,name,sku,category,size,color,package_type").order("name")
+   supabase.from("collections").select("id,name,sku,category,size,color,package_type").order("name"),
+   supabase.from("nussa_whatsapp_templates").select("*").order("label"),
+   supabase.from("nussa_whatsapp_activity").select("*").order("prepared_at",{ascending:false}).limit(100)
   ]);
-  const error=c.error||i.error||k.error;
-  if(error)setMessage(error.message);
-  setCustomers((c.data||[]) as Customer[]);
-  setInquiries((i.data||[]) as Inquiry[]);
-  setCollections((k.data||[]) as Collection[]);
+  const err=c.error||i.error||k.error;
+  if(err)setMessage(err.message);
+  setCustomers((c.data||[]) as Customer[]);setInquiries((i.data||[]) as Inquiry[]);setCollections((k.data||[]) as Collection[]);
+  if(t.data?.length)setTemplates(t.data as Template[]);
+  if(a.data)setActivities(a.data as Activity[]);
   setLoading(false);
  }
  useEffect(()=>{void loadData()},[]);
- const customerById=useMemo(()=>{const map=new Map<string,Customer>();customers.forEach(customer=>map.set(customer.id,customer));return map},[customers]);
- const visibleInquiries=useMemo(()=>{
-  const term=query.trim().toLowerCase();
-  return inquiries.filter(item=>{
-   const customer=customerById.get(item.customer_id);
-   const haystack=[customer?.full_name,customer?.whatsapp_number,item.product_name,item.category,item.size,item.color,item.notes].join(" ").toLowerCase();
-   return (statusFilter==="Semua Status"||item.status===statusFilter)&&(!selectedCustomer||item.customer_id===selectedCustomer)&&(!term||haystack.includes(term));
-  });
- },[inquiries,customerById,query,statusFilter,selectedCustomer]);
- const visibleCustomers=useMemo(()=>customers.filter(x=>!query.trim()||(x.full_name+" "+x.whatsapp_number).toLowerCase().includes(query.trim().toLowerCase())),[customers,query]);
- const counts=useMemo(()=>({
-  total:inquiries.length,
-  fresh:inquiries.filter(x=>x.status==="Pengajuan Baru").length,
-  process:inquiries.filter(x=>x.status==="Dalam Proses").length,
-  waiting:inquiries.filter(x=>x.status==="Menunggu Konfirmasi").length,
-  rented:inquiries.filter(x=>x.status==="Berhasil Sewa").length
- }),[inquiries]);
-
- function updatePhone(value:string){
-  const phone=digits(value);
-  const existing=customers.find(x=>x.whatsapp_number===phone);
-  setForm(old=>({...old,whatsapp_number:phone,full_name:existing?.full_name||old.full_name,promo_consent:existing?.promo_consent??old.promo_consent}));
- }
- function chooseCollection(id:string){
-  const item=collections.find(x=>x.id===id);
-  setForm(old=>({...old,collection_id:id,product_name:item?.name||old.product_name,category:item?.category||old.category,size:item?.size||old.size,color:item?.color||old.color,package_type:item?.package_type||old.package_type}));
- }
- async function createInquiry(event:React.FormEvent<HTMLFormElement>){
-  event.preventDefault();
-  const phone=digits(form.whatsapp_number);
+ const customerById=useMemo(()=>new Map(customers.map(x=>[x.id,x])),[customers]);
+ const visibleInquiries=useMemo(()=>{const term=query.trim().toLowerCase();return inquiries.filter(x=>{const c=customerById.get(x.customer_id);const hay=[c?.full_name,c?.whatsapp_number,x.product_name,x.category,x.size,x.color,x.notes].join(" ").toLowerCase();return(statusFilter==="Semua Status"||x.status===statusFilter)&&(!selectedCustomer||x.customer_id===selectedCustomer)&&(!term||hay.includes(term));})},[inquiries,customerById,query,statusFilter,selectedCustomer]);
+ const visibleCustomers=customers.filter(x=>!query.trim()||(x.full_name+" "+x.whatsapp_number).toLowerCase().includes(query.trim().toLowerCase()));
+ const returns=inquiries.filter(x=>x.status==="Belum Kembali");
+ const returnGroups={upcoming:returns.filter(x=>x.return_deadline&&dateDiff(today(),x.return_deadline)>0),today:returns.filter(x=>x.return_deadline===today()),late:returns.filter(x=>x.return_deadline&&dateDiff(today(),x.return_deadline)<0)};
+ const activeTemplate=(key:string)=>templates.find(x=>x.template_key===key&&x.is_active)?.message||defaults.find(x=>x.template_key===key)?.message||"";
+ const templateKey=(x:Inquiry)=>{if(x.status==="Sudah Dikembalikan")return "returned";if(x.status==="Belum Kembali"){const diff=x.return_deadline?dateDiff(today(),x.return_deadline):99;return diff===1?"return_h1":diff===0?"return_today":"return_overdue"}if(x.status==="Berhasil Sewa")return "rental_confirmed";return "inquiry_new"};
+ function varsFor(x:Inquiry,c:Customer){return {nama:c.full_name,produk:x.product_name||x.category||"kostum pilihan",tanggal_acara:dateLabel(x.event_date),deadline:dateLabel(x.return_deadline),pesan_promo:marketingText};}
+ async function saveInquiry(ev:React.FormEvent<HTMLFormElement>){
+  ev.preventDefault();const phone=digits(form.whatsapp_number);
   if(phone.length<8||phone.length>15){setMessage("Gunakan nomor WhatsApp dengan kode negara, misalnya 628...");return}
-  if(!form.full_name.trim()){setMessage("Nama pelanggan perlu diisi.");return}
-  setSaving(true);setMessage("Menyimpan pelanggan dan pengajuan...");
-  try{
-   const {data:customer,error:customerError}=await supabase.from("nussa_customers").upsert({
-    full_name:form.full_name.trim(),whatsapp_number:phone,promo_consent:form.promo_consent,
-    promo_consent_at:form.promo_consent?new Date().toISOString():null,updated_at:new Date().toISOString()
-   },{onConflict:"whatsapp_number"}).select("*").single();
-   if(customerError)throw customerError;
-   const {error:inquiryError}=await supabase.from("nussa_inquiries").insert({
-    customer_id:customer.id,collection_id:form.collection_id||null,product_name:form.product_name.trim()||null,
-    category:form.category||null,size:form.size.trim()||null,color:form.color.trim()||null,
-    package_type:form.package_type||null,event_date:form.event_date||null,
-    promo_consent:form.promo_consent,promo_consent_at:form.promo_consent?new Date().toISOString():null,
-    status:form.status,notes:form.notes.trim()||null
-   });
-   if(inquiryError)throw inquiryError;
-   setForm(EMPTY);setSelectedCustomer(null);setMessage("Pengajuan tersimpan. Riwayat sebelumnya tetap dipertahankan.");
-   await loadData();
-  }catch(error:any){setMessage(error.message||"Gagal menyimpan pengajuan.")}
-  finally{setSaving(false)}
+  if(form.full_name.trim().length<2){setMessage("Nama pelanggan perlu diisi.");return}
+  setSaving(true);setMessage("Menyimpan pengajuan...");
+  const item={collection_id:form.collection_id||null,product_name:form.product_name.trim()||null,category:form.category||null,size:form.size.trim()||null,color:form.color.trim()||null,package_type:form.package_type||null,status:form.status,notes:form.notes.trim()||null};
+  const {data,error}=await supabase.rpc("nussa_create_inquiries",{p_full_name:form.full_name.trim(),p_whatsapp_number:phone,p_promo_consent:form.promo_consent,p_event_date:form.event_date||null,p_items:[item],p_notes:form.notes.trim()||null});
+  if(error){setMessage(error.message);setSaving(false);return}
+  setForm(EMPTY);setMessage("Pengajuan tersimpan.");await loadData();setSaving(false);
  }
- async function updateStatus(id:string,status:string){
-  const {error}=await supabase.from("nussa_inquiries").update({status,updated_at:new Date().toISOString()}).eq("id",id);
-  if(error)setMessage(error.message);
-  else{setInquiries(old=>old.map(x=>x.id===id?{...x,status}:x));setMessage("Status pengajuan diperbarui.")}
- }
- function exportCSV(){
-  const rows=[["Tanggal Pengajuan","Nama","WhatsApp","Produk/Kategori","Ukuran","Warna","Tanggal Acara","Persetujuan Promo Pengajuan","Status","Catatan"],
-   ...visibleInquiries.map(x=>{const c=customerById.get(x.customer_id);return [dateLabel(x.inquiry_date),c?.full_name||"",c?.whatsapp_number||"",x.product_name||x.category||"",x.size||"",x.color||"",x.event_date||"",x.promo_consent===true?"Menyetujui":x.promo_consent===false?"Tidak menyetujui":"Belum tercatat",x.status,x.notes||""]})];
-  const csv=rows.map(row=>row.map(cell=>'"'+String(cell??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
-  const url=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8;"}));
-  const a=document.createElement("a");a.href=url;a.download="database-pelanggan-nussa.csv";a.click();URL.revokeObjectURL(url);
- }
- const inquiryCount=(id:string)=>inquiries.filter(x=>x.customer_id===id).length;
-
+ async function updateStatus(id:string,status:string){const {error}=await supabase.from("nussa_inquiries").update({status,updated_at:new Date().toISOString()}).eq("id",id);if(error)setMessage(error.message);else{setInquiries(old=>old.map(x=>x.id===id?{...x,status}:x));setMessage("Status diperbarui.");}}
+ async function saveDeadline(x:Inquiry){const value=editingDeadline[x.id];if(!value)return;const {error}=await supabase.from("nussa_inquiries").update({return_deadline:value,return_deadline_is_manual:true,return_deadline_updated_at:new Date().toISOString(),return_deadline_updated_by:(await supabase.auth.getUser()).data.user?.id||null}).eq("id",x.id);if(error){setMessage(error.message);return}setInquiries(old=>old.map(i=>i.id===x.id?{...i,return_deadline:value,return_deadline_is_manual:true}:i));setMessage("Deadline pengembalian diperbarui.");}
+ async function optOut(c:Customer){if(!window.confirm("Cabut persetujuan promo pelanggan ini? Pelanggan tidak akan masuk daftar pesan promosi."))return;const {error}=await supabase.from("nussa_customers").update({promo_consent:false,promo_consent_revoked_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",c.id);if(error){setMessage(error.message);return}setCustomers(old=>old.map(x=>x.id===c.id?{...x,promo_consent:false,promo_consent_revoked_at:new Date().toISOString()}:x));setMessage("Persetujuan promosi dicabut.");}
+ async function saveTemplate(t:Template){const {error}=await supabase.from("nussa_whatsapp_templates").upsert({template_key:t.template_key,label:t.label,category:t.category,message:t.message,is_active:t.is_active},{onConflict:"template_key"});if(error)setMessage(error.message);else{setMessage("Template disimpan.");await loadData();}}
+ async function prepareWhatsApp(x:Inquiry){const c=customerById.get(x.customer_id);if(!c)return;const key=templateKey(x);const content=render(activeTemplate(key),varsFor(x,c));const {data,error}=await supabase.from("nussa_whatsapp_activity").insert({customer_id:c.id,inquiry_id:x.id,template_key:key,content,action_state:"prepared"}).select("*").single();if(error){setMessage(error.message);return}const url="https://wa.me/"+c.whatsapp_number+"?text="+encodeURIComponent(content);window.open(url,"_blank","noopener,noreferrer");await supabase.from("nussa_whatsapp_activity").update({action_state:"opened",opened_at:new Date().toISOString()}).eq("id",data.id);setActivities(old=>[{...data,action_state:"opened",opened_at:new Date().toISOString()},...old]);}
+ async function markSent(a:Activity){const {error}=await supabase.from("nussa_whatsapp_activity").update({action_state:"sent",sent_at:new Date().toISOString()}).eq("id",a.id);if(error)setMessage(error.message);else{setActivities(old=>old.map(x=>x.id===a.id?{...x,action_state:"sent",sent_at:new Date().toISOString()}:x));setMessage("Aktivitas ditandai terkirim oleh Admin.");}}
+ function startMarketingQueue(){const selected=customers.filter(c=>selectedBulk.includes(c.id)&&c.promo_consent);const content=activeTemplate("marketing");setQueue(selected.map(c=>({customer:c,content:render(content,{nama:c.full_name,produk:"",tanggal_acara:"",deadline:"",pesan_promo:marketingText})})));setQueueIndex(0);if(!selected.length)setMessage("Pilih pelanggan yang sudah menyetujui promo.");}
+ async function openQueueNext(){const item=queue[queueIndex];if(!item)return;const {data,error}=await supabase.from("nussa_whatsapp_activity").insert({customer_id:item.customer.id,template_key:"marketing",content:item.content,action_state:"prepared"}).select("*").single();if(error){setMessage(error.message);return}window.open("https://wa.me/"+item.customer.whatsapp_number+"?text="+encodeURIComponent(item.content),"_blank","noopener,noreferrer");await supabase.from("nussa_whatsapp_activity").update({action_state:"opened",opened_at:new Date().toISOString()}).eq("id",data.id);setActivities(old=>[{...data,action_state:"opened"},...old]);setQueueIndex(i=>i+1);}
+ async function updateActivitySent(id:string){const a=activities.find(x=>x.id===id);if(a)await markSent(a);}
+ const statusCounts=useMemo(()=>Object.fromEntries(STATUSES.map(s=>[s,inquiries.filter(x=>x.status===s).length])),[inquiries]);
  return <div className="nussa-crm">
-  <div className="ncrm-intro"><div><span className="eyebrow">DATABASE PELANGGAN</span><h2>CRM NUSSA</h2><p>Catat seluruh konsultasi dan pengajuan sewa, termasuk yang belum menjadi transaksi.</p></div><button className="btn" type="button" onClick={loadData} disabled={loading}>↻ Muat ulang</button></div>
-  <div className="ncrm-stats">
-   <article><span>Total Pengajuan</span><b>{counts.total}</b></article><article><span>Pengajuan Baru</span><b>{counts.fresh}</b></article><article><span>Dalam Proses</span><b>{counts.process}</b></article><article><span>Menunggu Konfirmasi</span><b>{counts.waiting}</b></article><article><span>Berhasil Sewa</span><b>{counts.rented}</b></article><article><span>Total Pelanggan</span><b>{customers.length}</b></article>
-  </div>
-  <div className="panel ncrm-form-panel">
-   <h3>Catat Pengajuan Pelanggan</h3><p className="muted">Nomor WhatsApp diambil dari percakapan Admin. Pelanggan tidak perlu diminta mengirim ulang nomornya.</p>
-   <form onSubmit={createInquiry}><div className="admin-form-grid">
-    <label className="admin-field"><span>Nomor WhatsApp pelanggan</span><input inputMode="numeric" value={form.whatsapp_number} onChange={e=>updatePhone(e.target.value)} placeholder="628xxxxxxxxxx" required/></label>
-    <label className="admin-field"><span>Nama pelanggan</span><input value={form.full_name} onChange={e=>setForm({...form,full_name:e.target.value})} placeholder="Nama sesuai percakapan" required/></label>
-    <label className="admin-field wide"><span>Koleksi yang ditanyakan (opsional)</span><select value={form.collection_id} onChange={e=>chooseCollection(e.target.value)}><option value="">Tidak memilih koleksi tertentu</option>{collections.map(x=><option key={x.id} value={x.id}>{x.name+" · "+x.sku}</option>)}</select></label>
-    <label className="admin-field"><span>Nama produk / kebutuhan</span><input value={form.product_name} onChange={e=>setForm({...form,product_name:e.target.value})} placeholder="Contoh: Baju adat Melayu"/></label>
-    <label className="admin-field"><span>Kategori</span><select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}><option value="">Pilih kategori</option>{["Melayu","Dayak","Jawa","Bali","Nusantara Lainnya"].map(x=><option key={x}>{x}</option>)}</select></label>
-    <label className="admin-field"><span>Ukuran</span><input value={form.size} onChange={e=>setForm({...form,size:e.target.value})} placeholder="Contoh: L / XL"/></label>
-    <label className="admin-field"><span>Warna</span><input value={form.color} onChange={e=>setForm({...form,color:e.target.value})} placeholder="Warna yang diminta"/></label>
-    <label className="admin-field"><span>Kelengkapan</span><select value={form.package_type} onChange={e=>setForm({...form,package_type:e.target.value})}><option value="">Belum ditentukan</option>{["1 Set Baju","1 Set Baju+Aksesoris Lengkap","Atasan","Bawahan","Kain","Aksesoris"].map(x=><option key={x}>{x}</option>)}</select></label>
-    <label className="admin-field"><span>Tanggal acara (opsional)</span><input type="date" value={form.event_date} onChange={e=>setForm({...form,event_date:e.target.value})}/></label>
-    <label className="admin-field"><span>Status pengajuan</span><select value={form.status} onChange={e=>setForm({...form,status:e.target.value})}>{STATUSES.map(x=><option key={x}>{x}</option>)}</select></label>
-    <label className="admin-field wide"><span>Catatan admin</span><textarea rows={3} value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})} placeholder="Detail kebutuhan atau tindak lanjut..."/></label>
-   </div>
-   <label className="ncrm-consent"><input type="checkbox" checked={form.promo_consent} onChange={e=>setForm({...form,promo_consent:e.target.checked})}/><span>Pelanggan menyetujui menerima informasi promo NUSSA melalui WhatsApp.</span></label>
-   <div className="ncrm-form-actions"><button className="btn primary" disabled={saving}>{saving?"Menyimpan...":"Simpan Pengajuan"}</button><button className="btn" type="button" onClick={()=>setForm(EMPTY)}>Kosongkan Form</button></div>
-   </form>
-  </div>
-  <div className="panel ncrm-list-panel">
-   <div className="ncrm-toolbar"><div className="ncrm-view-switch"><button type="button" className={view==="pengajuan"?"active":""} onClick={()=>setView("pengajuan")}>Pengajuan ({inquiries.length})</button><button type="button" className={view==="pelanggan"?"active":""} onClick={()=>{setView("pelanggan");setSelectedCustomer(null)}}>Pelanggan ({customers.length})</button></div><button type="button" className="btn" onClick={exportCSV}>Ekspor CSV</button></div>
-   <div className="ncrm-filters"><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Cari nama, WhatsApp, koleksi, kategori..."/>{view==="pengajuan"&&<select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option>Semua Status</option>{STATUSES.map(x=><option key={x}>{x}</option>)}</select>}{selectedCustomer&&<button type="button" className="btn" onClick={()=>setSelectedCustomer(null)}>Hapus filter pelanggan</button>}</div>
-   {loading?<p className="muted">Memuat database pelanggan...</p>:view==="pengajuan"?(
-    <div className="ncrm-table-wrap"><table className="ncrm-table"><thead><tr><th>Tanggal</th><th>Pelanggan</th><th>Kebutuhan</th><th>Tanggal Acara</th><th>Ukuran/Warna</th><th>Persetujuan Promo</th><th>Status</th><th>Catatan</th></tr></thead><tbody>
-     {visibleInquiries.map(x=>{const c=customerById.get(x.customer_id);return <tr key={x.id}><td>{dateLabel(x.inquiry_date)}</td><td><b>{c?.full_name||"Nama belum diisi"}</b><small>{c?.whatsapp_number||"—"}</small><button className="ncrm-link" type="button" onClick={()=>{setView("pengajuan");setSelectedCustomer(x.customer_id)}}>Lihat riwayat pelanggan</button></td><td>{x.product_name||"Konsultasi umum"}<small>{x.category||"Kategori belum ditentukan"}</small></td><td>{dateLabel(x.event_date)}</td><td>{x.size||"—"}<small>{x.color||"—"}</small></td><td><span className={x.promo_consent===true?"ncrm-consent-yes":x.promo_consent===false?"ncrm-consent-no":"ncrm-consent-unknown"}>{x.promo_consent===true?"Menyetujui":x.promo_consent===false?"Tidak menyetujui":"Belum tercatat"}</span></td><td><select className="ncrm-status" value={x.status} onChange={e=>updateStatus(x.id,e.target.value)}>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></td><td>{x.notes||"—"}</td></tr>})}
-     {visibleInquiries.length===0&&<tr><td colSpan={8} className="ncrm-empty">Belum ada pengajuan yang sesuai.</td></tr>}
-    </tbody></table></div>
-   ):(
-    <div className="ncrm-table-wrap"><table className="ncrm-table"><thead><tr><th>Nama pelanggan</th><th>WhatsApp</th><th>Jumlah pengajuan</th><th>Persetujuan promo (profil)</th><th>Terdaftar</th><th>Riwayat</th></tr></thead><tbody>
-     {visibleCustomers.map(c=><tr key={c.id}><td><b>{c.full_name}</b></td><td>{c.whatsapp_number}</td><td>{inquiryCount(c.id)}</td><td><span className={c.promo_consent?"ncrm-consent-yes":"ncrm-consent-no"}>{c.promo_consent?"Menyetujui":"Belum menyetujui"}</span></td><td>{dateLabel(c.created_at)}</td><td><button className="ncrm-link" type="button" onClick={()=>{setView("pengajuan");setSelectedCustomer(c.id)}}>Lihat pengajuan</button></td></tr>)}
-     {visibleCustomers.length===0&&<tr><td colSpan={6} className="ncrm-empty">Pelanggan belum ditemukan.</td></tr>}
-    </tbody></table></div>
-   )}
-  </div>
-  {message&&<p className="admin-message">{message}</p>}
-  <p className="ncrm-footnote">Riwayat pengajuan tidak menyediakan tombol hapus. Izin promosi disimpan terpisah dari status transaksi.</p>
+  <div className="ncrm-intro"><div><span className="eyebrow">DATABASE PENYEWAAN</span><h2>CRM NUSSA</h2><p>Pengajuan, pengembalian kostum, dan komunikasi pelanggan.</p></div><button className="btn" type="button" onClick={loadData} disabled={loading}>↻ Muat ulang</button></div>
+  <div className="ncrm-stats">{[["Total Pengajuan",inquiries.length],["Pengajuan Baru",statusCounts["Pengajuan Baru"]],["Dalam Proses",statusCounts["Dalam Proses"]],["Berhasil Sewa",statusCounts["Berhasil Sewa"]],["Belum Kembali",statusCounts["Belum Kembali"]],["Sudah Dikembalikan",statusCounts["Sudah Dikembalikan"]]].map(([label,value])=><article key={String(label)}><span>{label}</span><b>{value}</b></article>)}</div>
+  <div className="ncrm-toolbar"><div className="ncrm-view-switch">{[["pengajuan","Pengajuan"],["pengembalian","Pengembalian"],["pelanggan","Pelanggan"],["whatsapp","WhatsApp"]].map(([id,label])=><button key={id} type="button" className={view===id?"active":""} onClick={()=>{setView(id as typeof view);setSelectedCustomer(null)}}>{label}</button>)}</div></div>
+  {view==="pengajuan"&&<><section className="panel ncrm-form-panel"><h3>Catat Pengajuan Pelanggan</h3><form onSubmit={saveInquiry}><div className="admin-form-grid">
+   <label className="admin-field"><span>Nomor WhatsApp</span><input inputMode="numeric" value={form.whatsapp_number} onChange={e=>{const phone=digits(e.target.value);const c=customers.find(x=>x.whatsapp_number===phone);setForm(o=>({...o,whatsapp_number:phone,full_name:c?.full_name||o.full_name,promo_consent:c?.promo_consent??o.promo_consent}))}} placeholder="628xxxxxxxxxx" required/></label>
+   <label className="admin-field"><span>Nama pelanggan</span><input value={form.full_name} onChange={e=>setForm({...form,full_name:e.target.value})} required/></label>
+   <label className="admin-field wide"><span>Koleksi (opsional)</span><select value={form.collection_id} onChange={e=>{const c=collections.find(x=>x.id===e.target.value);setForm(o=>({...o,collection_id:e.target.value,product_name:c?.name||o.product_name,category:c?.category||o.category,size:c?.size||o.size,color:c?.color||o.color,package_type:c?.package_type||o.package_type}))}}><option value="">Tidak memilih koleksi</option>{collections.map(c=><option key={c.id} value={c.id}>{c.name} · {c.sku}</option>)}</select></label>
+   <label className="admin-field"><span>Produk / kebutuhan</span><input value={form.product_name} onChange={e=>setForm({...form,product_name:e.target.value})}/></label>
+   <label className="admin-field"><span>Kategori</span><select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}><option value="">Pilih kategori</option>{["Melayu","Dayak","Jawa","Bali","Nusantara Lainnya"].map(x=><option key={x}>{x}</option>)}</select></label>
+   <label className="admin-field"><span>Ukuran</span><input value={form.size} onChange={e=>setForm({...form,size:e.target.value})}/></label>
+   <label className="admin-field"><span>Warna</span><input value={form.color} onChange={e=>setForm({...form,color:e.target.value})}/></label>
+   <label className="admin-field"><span>Kelengkapan</span><input value={form.package_type} onChange={e=>setForm({...form,package_type:e.target.value})}/></label>
+   <label className="admin-field"><span>Tanggal acara</span><input type="date" value={form.event_date} onChange={e=>setForm({...form,event_date:e.target.value})}/></label>
+   <label className="admin-field"><span>Status</span><select value={form.status} onChange={e=>setForm({...form,status:e.target.value})}>{STATUSES.filter(s=>s!=="Sudah Dikembalikan"&&s!=="Belum Kembali").map(s=><option key={s}>{s}</option>)}</select></label>
+   <label className="admin-field wide"><span>Catatan</span><textarea rows={3} value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></label>
+  </div><label className="ncrm-consent"><input type="checkbox" checked={form.promo_consent} onChange={e=>setForm({...form,promo_consent:e.target.checked})}/><span>Pelanggan menyetujui menerima informasi promo melalui WhatsApp.</span></label><div className="ncrm-form-actions"><button className="btn primary" disabled={saving}>{saving?"Menyimpan...":"Simpan Pengajuan"}</button><button className="btn" type="button" onClick={()=>setForm(EMPTY)}>Kosongkan</button></div></form></section>
+  <section className="panel"><h3>Daftar Pengajuan</h3><div className="ncrm-filters"><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Cari nama, WhatsApp, produk..."/><select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option>Semua Status</option>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></div><div className="ncrm-table-wrap"><table className="ncrm-table"><thead><tr><th>Tanggal</th><th>Pelanggan</th><th>Produk</th><th>Acara</th><th>Deadline</th><th>Status</th><th>WhatsApp</th></tr></thead><tbody>{visibleInquiries.map(x=>{const c=customerById.get(x.customer_id);return <tr key={x.id}><td>{dateLabel(x.inquiry_date.slice(0,10))}</td><td><b>{c?.full_name}</b><small>{c?.whatsapp_number}</small></td><td>{x.product_name||x.category||"Konsultasi"}</td><td>{dateLabel(x.event_date)}</td><td>{dateLabel(x.return_deadline)}{x.return_deadline_is_manual&&<small>Manual</small>}</td><td><select className="ncrm-status" value={x.status} onChange={e=>updateStatus(x.id,e.target.value)}>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></td><td><button className="btn" type="button" onClick={()=>prepareWhatsApp(x)}>Buka WA</button></td></tr>})}{!visibleInquiries.length&&<tr><td colSpan={7} className="ncrm-empty">Belum ada pengajuan.</td></tr>}</tbody></table></div></section></>}
+  {view==="pengembalian"&&<section className="panel"><h3>Pengelolaan Pengembalian</h3><p className="muted">Pengingat disiapkan H-1, hari deadline, dan setiap hari setelah terlambat. Admin tetap mengirim WhatsApp secara manual.</p><div className="ncrm-stats"><article><span>Belum jatuh tempo</span><b>{returnGroups.upcoming.length}</b></article><article><span>Deadline hari ini</span><b>{returnGroups.today.length}</b></article><article><span>Terlambat dikembalikan</span><b>{returnGroups.late.length}</b></article></div><div className="ncrm-table-wrap"><table className="ncrm-table"><thead><tr><th>Pelanggan</th><th>Kostum</th><th>Deadline</th><th>Ubah deadline</th><th>Pengingat</th><th>Status</th></tr></thead><tbody>{returns.map(x=>{const c=customerById.get(x.customer_id);const diff=x.return_deadline?dateDiff(today(),x.return_deadline):null;return <tr key={x.id}><td><b>{c?.full_name}</b><small>{c?.whatsapp_number}</small></td><td>{x.product_name||x.category||"Kostum"}</td><td>{dateLabel(x.return_deadline)}</td><td><input type="date" value={editingDeadline[x.id]??x.return_deadline??""} onChange={e=>setEditingDeadline(o=>({...o,[x.id]:e.target.value}))}/><button className="ncrm-link" type="button" onClick={()=>saveDeadline(x)}>Simpan deadline</button>{x.return_deadline_is_manual&&<small>Deadline manual</small>}</td><td>{diff===1?"H-1":diff===0?"Hari H":diff!==null&&diff<0?"Terlambat":diff===null?"Deadline belum diatur":"Belum waktunya"}<button className="ncrm-link" type="button" onClick={()=>prepareWhatsApp(x)}>Siapkan WA</button></td><td><select className="ncrm-status" value={x.status} onChange={e=>updateStatus(x.id,e.target.value)}>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></td></tr>})}{!returns.length&&<tr><td colSpan={6} className="ncrm-empty">Belum ada kostum berstatus Belum Kembali.</td></tr>}</tbody></table></div></section>}
+  {view==="pelanggan"&&<section className="panel"><h3>Database Pelanggan</h3><div className="ncrm-filters"><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Cari pelanggan..."/></div><div className="ncrm-table-wrap"><table className="ncrm-table"><thead><tr><th>Nama</th><th>WhatsApp</th><th>Pengajuan</th><th>Izin promo</th><th>Aksi</th></tr></thead><tbody>{visibleCustomers.map(c=><tr key={c.id}><td>{c.full_name}</td><td>{c.whatsapp_number}</td><td>{inquiries.filter(x=>x.customer_id===c.id).length}</td><td>{c.promo_consent?"Menyetujui":"Tidak menyetujui"}</td><td>{c.promo_consent&&<button className="ncrm-link" type="button" onClick={()=>optOut(c)}>Cabut izin promo</button>}</td></tr>)}</tbody></table></div><p className="ncrm-footnote">Pelanggan yang mencabut izin langsung dikecualikan dari pesan promosi.</p></section>}
+  {view==="whatsapp"&&<><section className="panel"><h3>WhatsApp Massal — Promo</h3><p className="muted">Hanya pelanggan yang menyetujui promo yang dapat dipilih. Setiap chat dibuka satu per satu; Admin menekan tombol Kirim di WhatsApp.</p><label className="admin-field wide"><span>Isi tambahan promo</span><textarea rows={2} value={marketingText} onChange={e=>setMarketingText(e.target.value)}/></label><div className="ncrm-filters"><button className="btn" type="button" onClick={()=>setSelectedBulk(customers.filter(c=>c.promo_consent).map(c=>c.id))}>Pilih semua yang menyetujui</button><button className="btn" type="button" onClick={()=>setSelectedBulk([])}>Kosongkan pilihan</button></div><div className="ncrm-table-wrap"><table className="ncrm-table"><tbody>{customers.filter(c=>c.promo_consent).map(c=><tr key={c.id}><td><input type="checkbox" checked={selectedBulk.includes(c.id)} onChange={e=>setSelectedBulk(old=>e.target.checked?[...old,c.id]:old.filter(id=>id!==c.id))}/></td><td>{c.full_name}</td><td>{c.whatsapp_number}</td></tr>)}</tbody></table></div><button className="btn primary" type="button" onClick={startMarketingQueue}>Siapkan antrean ({selectedBulk.length})</button>{queue.length>0&&<div className="admin-subpanel"><b>Antrean {Math.min(queueIndex+1,queue.length)} dari {queue.length}</b><p>{queueIndex<queue.length?queue[queueIndex].customer.full_name:"Semua chat telah dibuka."}</p>{queueIndex<queue.length&&<button className="btn primary" type="button" onClick={openQueueNext}>Buka WhatsApp berikutnya</button>}</div>}</section>
+  <section className="panel"><h3>Template Pesan</h3>{templates.map(t=><div className="admin-subpanel" key={t.template_key}><label className="admin-field"><span>{t.label}</span><textarea rows={3} value={t.message} onChange={e=>setTemplates(old=>old.map(x=>x.template_key===t.template_key?{...x,message:e.target.value}:x))}/></label><button className="btn" type="button" onClick={()=>saveTemplate(t)}>Simpan template</button></div>)}</section>
+  <section className="panel"><h3>Riwayat Aktivitas WhatsApp</h3><div className="ncrm-table-wrap"><table className="ncrm-table"><thead><tr><th>Waktu</th><th>Pelanggan</th><th>Jenis</th><th>Status aktivitas</th><th>Aksi</th></tr></thead><tbody>{activities.map(a=><tr key={a.id}><td>{new Date(a.prepared_at).toLocaleString("id-ID")}</td><td>{customerById.get(a.customer_id)?.full_name||"Pelanggan"}</td><td>{a.template_key}</td><td>{a.action_state==="sent"?"Ditandai terkirim":a.action_state==="opened"?"WhatsApp dibuka":"Disiapkan"}</td><td>{a.action_state!=="sent"&&<button className="ncrm-link" type="button" onClick={()=>updateActivitySent(a.id)}>Tandai terkirim</button>}</td></tr>)}</tbody></table></div><p className="ncrm-footnote">Status “Terkirim” hanya dicatat setelah Admin menandainya; sistem tidak dapat memverifikasi pengiriman WhatsApp.</p></section></>}
+  {message&&<p className="admin-message" role="status">{message}</p>}
+  <p className="ncrm-footnote">Deadline default = tanggal acara + 2 hari kalender. Status Belum Kembali diubah Admin saat kostum benar-benar diserahkan kepada pelanggan.</p>
  </div>;
 }

@@ -11,7 +11,7 @@ type Activity={id:string;customer_id:string;inquiry_id:string|null;template_key:
 type Campaign={id:string;campaign_name:string;message_template:string;image_path:string|null;image_file_name:string|null;created_at:string};
 type CampaignRecipient={id:string;campaign_id:string;customer_id:string;normalized_phone:string;customer_name:string;message_content:string;status:"prepared"|"opened"|"sent";prepared_at:string;opened_at:string|null;sent_at:string|null};
 const normalizePhone=(value:string)=>{let p=digits(value);if(p.startsWith("0"))p="62"+p.slice(1);else if(p.startsWith("8"))p="62"+p;return p;};
-\nconst STATUSES=["Pengajuan Baru","Dalam Proses","Menunggu Konfirmasi","Berhasil Sewa","Belum Kembali","Sudah Dikembalikan","Batal"];
+const STATUSES=["Pengajuan Baru","Dalam Proses","Menunggu Konfirmasi","Berhasil Sewa","Belum Kembali","Sudah Dikembalikan","Batal"];
 const EMPTY={full_name:"",whatsapp_number:"",promo_consent:false,collection_id:"",product_name:"",category:"",size:"",color:"",package_type:"",event_date:"",status:"Pengajuan Baru",notes:""};
 const digits=(v:string)=>v.replace(/\D/g,"");
 const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Pontianak"}).format(new Date());
